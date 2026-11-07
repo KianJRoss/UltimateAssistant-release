@@ -1,4 +1,4 @@
-afed44feb264dc427ef2524c2ecedd87eeed889add41bc0a828eb2e958980750  UltimateAssistant-0.4.6-windows-x64.zip
-4a864035c847f76167df9221853644e320362895614df900e7952b46dba53ddd  UltimateAssistant-0.4.6-linux.tar.gz
-5ca097bf2b08707b645f52b6a5ea87c36eb5da0c04ae819eaf1862dba07a6999  UltimateAssistant-0.4.6-docker.tar.gz
+4e600dabbd2e8391ccedcad96dbadb14f68862f66bd313bb63754ae0496d8698  UltimateAssistant-0.4.7-windows-x64.zip
+7d25b38286b5817dce0429ad21b948a4ca630431d2d69a0a5140a77572af5b96  UltimateAssistant-0.4.7-linux.tar.gz
+86ebc1fd19e30c52a0e3fc8541ba28ef6771f791f9bd5cbd6e888a0c44be7e6b  UltimateAssistant-0.4.7-docker.tar.gz
 70c514aed63d50e26871a773de7f7ba7b522160dacbe83c83eadb71ba6703e7a  UltimateAssistant-phone-1.1.0.apk

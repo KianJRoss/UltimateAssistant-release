@@ -48,11 +48,12 @@ class StudyBrain:
             c.execute('INSERT OR IGNORE INTO reading_sources VALUES(?,?,?,?,?,?,?)',
                       (ident,title,url,course,locator,json.dumps(chunks(text)),now()))
         return {'source_id':ident,'chunks':len(chunks(text)),'title':title,'url':url,'locator':locator}
-    def start(self,source_id):
+    def start(self,source_id,phase='precheck'):
+        if phase not in ('precheck','reader'):raise ValueError('Choose guided or direct reading')
         with closing(self.db()) as c,c:
             if not c.execute('SELECT 1 FROM reading_sources WHERE id=?',(source_id,)).fetchone():raise ValueError('Unknown reading source')
             ident=uuid.uuid4().hex
-            c.execute('INSERT INTO reading_sessions VALUES(?,?,?,0,NULL,?,?)',(ident,source_id,'precheck',now(),now()))
+            c.execute('INSERT INTO reading_sessions VALUES(?,?,?,0,NULL,?,?)',(ident,source_id,phase,now(),now()))
         self.export(ident);return self.state(ident)
     def state(self,session_id):
         with closing(self.db()) as c:
@@ -91,13 +92,25 @@ class StudyBrain:
         key=state['pending'] or f"reading:{session_id}:{state['cursor']}"
         with closing(self.db()) as c,c:c.execute('UPDATE reading_sessions SET pending=? WHERE id=?',(key,session_id))
         return {'delivery_key':key,'text':state['next_text'],'cursor':state['cursor'],'state':'ready'}
+    def set_phase(self,session_id,phase):
+        if phase not in ('precheck','reader','reading','checkpoint','finished'):raise ValueError('Unknown reading phase')
+        with closing(self.db()) as c,c:
+            c.execute('UPDATE reading_sessions SET phase=?,updated=? WHERE id=?',(phase,now(),session_id))
+        return self.state(session_id)
     def acknowledge(self,session_id,delivery_key,playback_state):
         state=self.state(session_id)
         if state['pending']!=delivery_key:raise ValueError('Playback does not match the pending passage')
         if playback_state!='completed':return {'advanced':False,'state':playback_state,'cursor':state['cursor']}
         with closing(self.db()) as c,c:
             cursor=state['cursor']+1
-            phase='finished' if cursor>=state['total_chunks'] else 'checkpoint' if cursor%3==0 else 'reading'
+            if cursor>=state['total_chunks']:
+                phase='finished'
+            elif state['phase']=='reader':
+                phase='reader'
+            elif cursor%3==0:
+                phase='checkpoint'
+            else:
+                phase='reading'
             c.execute('UPDATE reading_sessions SET cursor=?,pending=NULL,phase=?,updated=? WHERE id=? AND pending=?',
                 (cursor,phase,now(),session_id,delivery_key))
         self.export(session_id);return {'advanced':True,'cursor':cursor}

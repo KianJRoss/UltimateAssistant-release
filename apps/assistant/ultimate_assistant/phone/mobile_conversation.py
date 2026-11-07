@@ -616,8 +616,6 @@ class MobileConversation:
             if (isinstance(expires_at, bool) or not isinstance(expires_at, numbers.Real)
                     or not math.isfinite(expires_at)):
                 raise ValueError("expires_at must be a finite Unix timestamp")
-            if expires_at <= self.clock():
-                raise ConversationConflict("offline conversation request has expired")
         attachments = self._attachments(attachments)
         correlation_id = correlation_id or uuid.uuid4().hex
         session_id = session_id or (origin_device.get("session_id") if isinstance(origin_device, dict) else None)
@@ -644,6 +642,9 @@ class MobileConversation:
                         "activity_id": retry_env.get("activity_id"),
                         "correlation_id": retry_env.get("correlation_id", correlation_id),
                         "session_id": retry_env.get("session_id", session_id)}
+            # Expiry fences new admissions, not retries of a durable request.
+            if expires_at is not None and expires_at <= self.clock():
+                raise ConversationConflict("offline conversation request has expired")
             current = None
             if continuation:
                 update = continuation.get("update")

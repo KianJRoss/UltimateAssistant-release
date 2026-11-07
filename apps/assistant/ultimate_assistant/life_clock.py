@@ -429,5 +429,10 @@ def start_on_main_node() -> LifeClock | None:
                        remove=lambda card_id: canvas.store.remove(card_id),speak=escalation_speech)
     from .activity import activity
     activity.follow()
+    try:
+        from .news.inbox import get_inbox_nudges
+        add_source(get_inbox_nudges)
+    except Exception:
+        pass
     _CLOCK.start()
     return _CLOCK

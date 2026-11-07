@@ -33,3 +33,15 @@ runtime libraries. Its build manifest records the exact bundled versions and
 notices; the reproducible build recipe is in `tools/renderers` in the source.
 
 Optional g4f API/GUI dependency: gpt4free 8.5.9, GPL-3.0, installed from PyPI during setup. Upstream source and license: https://github.com/xtekky/gpt4free. curl_cffi is installed as its browser-compatible HTTP transport.
+
+## Live transcription dependencies
+
+The optional/local transcription path uses faster-whisper 1.2.1 (MIT) and
+PyAV (BSD-3-Clause). Their upstream notices and dependency licenses remain
+in the installed Python distributions. PyAV builds use FFmpeg; preserve the
+FFmpeg license and build configuration supplied with the selected PyAV wheel.
+These Python/model dependencies are installed during setup or first use rather
+than embedded in the application source archive.
+
+- https://github.com/SYSTRAN/faster-whisper
+- https://github.com/PyAV-Org/PyAV

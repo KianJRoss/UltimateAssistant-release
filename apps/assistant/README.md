@@ -287,6 +287,33 @@ the browser voice. Setup installs a separate Python 3.13 Kokoro environment and
 downloads model/voice assets into `apps/assistant/models/kokoro`; include those
 assets when packaging. Local inference works offline after setup.
 
+## Editors and terminals
+
+The assistant also works inside editors that host agents over the Agent Client
+Protocol (ACP), and from any terminal. Every one of these reaches the main node
+through Herald, so it is the same assistant, with the same memory, conversations
+and tools.
+
+```bash
+python -m ultimate_assistant.editor_setup           # Zed, JetBrains IDEs and the `ua` command
+python -m ultimate_assistant.editor_setup --remove  # undo
+```
+
+- **Zed:** adds "Ultimate Assistant" to `agent_servers` in Zed's `settings.json`
+  (comments in that file are kept). Pick it in the Agent panel's new-thread menu.
+- **JetBrains IDEs:** adds the same entry to `~/.jetbrains/acp.json`. It shows up
+  in AI Assistant's AI Chat agent list (IDE 2025.3 or later, AI Assistant enabled).
+- **Obsidian:** use the Obsidian optional module, which installs the Agent Client
+  plugin into a vault.
+- **Terminals, including VS Code's:** `ua` starts a chat; `ua "message"` sends one
+  turn and prints the reply (progress goes to stderr, so it can be piped);
+  `ua --new` starts a fresh conversation and `ua --list` shows recent ones. VS Code
+  has no built-in ACP support, so its integrated terminal with `ua` is the
+  supported way to use the assistant there.
+
+The launchers this writes hold only this device's Python, app folder and Herald
+URL; the Router key is read from Herald's own `.env`.
+
 ## School portal discovery
 
 The UI's portal panel opens a temporary headed Edge session. The user signs in
@@ -384,3 +411,31 @@ presented as remaining allowance.
 ## Decisions
 
 Small choices (routing, needs-tools, topic shift, skills, commitments, lane, acknowledgement, goodbye) use one typed interface with an `llm` route (default) and an opt-in `decision_model` route. See [DECISIONS.md](DECISIONS.md).
+
+## Live notes and the news inbox
+
+On Linux with PipeWire, explicitly start a session with:
+
+```bash
+python -m ultimate_assistant.session_transcriber "Planning meeting" --lens work --source mic
+python -m ultimate_assistant.session_transcriber "Lecture" --lens school --output /path/to/notes.md
+```
+
+Capture begins only when requested. The default destination is the configured study vault's
+`Session Notes/<lens>` directory, or the app's own `transcripts/<lens>` directory when no vault
+is configured. `--output` selects an explicit Markdown or text file. Audio-device discovery must
+succeed; it never substitutes the developer's hardware. Remote transcription uses a compatible
+Herald SDK; local faster-whisper is the fallback. Its model may need downloading on first use.
+
+The news CLI supports `crawl`, `triage`, `edition`, `status`, `print`, `inbox`, and `serve`.
+`serve --db /path/to/archive.sqlite` uses that selected archive and binds to `127.0.0.1` by
+default. The standalone reader has no remote authentication and should remain local. Mutating
+reader API requests require `X-Ultimate-Assistant-News: 1`; cross-origin updates are rejected.
+Morning delivery is disabled unless `news_morning_docket` is explicitly true in the user's
+settings. A failed canvas delivery does not mark that day's docket delivered. Existing legacy
+news databases are reused in place; they are not copied while another process may own them.
+
+News briefings show feed-provided excerpts and attribution. They do not invent technical
+findings, performance claims, or implications when the source did not supply them.
+
+On Windows, editor setup creates `ua.cmd` in its launcher directory. Run it directly or add that directory to PATH. POSIX setup links `ua` into `~/.local/bin`.

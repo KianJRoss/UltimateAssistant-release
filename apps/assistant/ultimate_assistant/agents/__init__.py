@@ -31,6 +31,7 @@ class Agent:
     tools: tuple[str, ...] = ()        # Herald tool aliases this agent sees (assistant_memory, ...)
     groups: tuple[str, ...] = ()       # Herald MCP groups bound to this agent's part
     model: str | None = None           # preferred model; None = the user's selected model
+    model_fallback: bool = True       # False pins inference to model, including on failures
     handoffs: tuple[str, ...] = ()     # agents it may ask for help
     source: str = ""                   # file it came from
     extra: dict = field(default_factory=dict)
@@ -58,12 +59,17 @@ def parse(text: str, source: str = "") -> Agent:
         value = meta.get(key) or ()
         return tuple(str(v).strip() for v in ([value] if isinstance(value, str) else value) if str(v).strip())
 
-    known = {"name", "description", "tools", "groups", "model", "handoffs"}
+    fallback = meta.get("model_fallback", True)
+    if not isinstance(fallback, bool):
+        raise ValueError(f"{source}: model_fallback must be a boolean")
+    if not fallback and not meta.get("model"):
+        raise ValueError(f"{source}: a pinned agent requires a model")
+    known = {"name", "description", "tools", "groups", "model", "model_fallback", "handoffs"}
     return Agent(
         name=name, description=" ".join(str(meta.get("description", "")).split()),
         prompt=match.group(2).strip(), tools=items("tools"), groups=items("groups"),
         model=(str(meta["model"]).strip() or None) if meta.get("model") else None,
-        handoffs=items("handoffs"), source=source,
+        model_fallback=fallback, handoffs=items("handoffs"), source=source,
         extra={k: v for k, v in meta.items() if k not in known},
     )
 

@@ -69,7 +69,7 @@ else
   "$venv/bin/python" -m pip install -q "${wheels[@]}"
 fi
 "$venv/bin/python" -m pip install -q -r "$app_root/requirements.txt"
-(cd "$app_root" && "$venv/bin/python" -c "import matplotlib, numpy, sympy; import herald.math_tools, ultimate_assistant.life_tools; print('Math and life features are ready.')")
+(cd "$app_root" && "$venv/bin/python" -c "import matplotlib, numpy, sympy, faster_whisper; import herald.math_tools, ultimate_assistant.life_tools, ultimate_assistant.session_transcriber; print('Math, life, and transcription features are ready.')")
 
 # Local speech (setup-kokoro.ps1): Kokoro ONNX with the quantized model, checked by SHA-256.
 kokoro="$workspace_root/.venvs/kokoro"

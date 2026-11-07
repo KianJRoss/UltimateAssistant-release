@@ -455,3 +455,14 @@ def decision_log(kind: str, record: dict[str, Any]) -> None:
                 log.write(json.dumps({"at": time.time(), "kind": kind, **record}) + "\n")
     except Exception:  # noqa: BLE001
         pass
+
+
+def named_route(message: str, agent: Agent, recent: list[dict[str, Any]] | None = None,
+                *, interface: str = "", decide=None) -> Route:
+    """Keep an explicitly selected agent while evaluating its typed tool-need decision.
+
+    A singleton roster uses the same needs_tools decision point, Herald SDK,
+    configured decision provider, accounting and rules fallback as normal UA routing.
+    """
+    return route(message, recent or [], {agent.name: agent}, lambda _: "",
+                 current_agent=agent.name, interface=interface, decide=decide)

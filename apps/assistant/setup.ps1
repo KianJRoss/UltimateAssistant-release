@@ -37,8 +37,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Could not install Herald." }
     & $python -m pip install -r (Join-Path $appRoot "requirements.txt")
     if ($LASTEXITCODE -ne 0) { throw "Could not install assistant runtime dependencies." }
-    & $python -c "import matplotlib, numpy, sympy; import herald.math_tools, ultimate_assistant.life_tools; print('Math and life features are ready.')"
-    if ($LASTEXITCODE -ne 0) { throw "Math MCP dependencies failed their import check." }
+    & $python -c "import matplotlib, numpy, sympy, faster_whisper; import herald.math_tools, ultimate_assistant.life_tools, ultimate_assistant.session_transcriber; print('Math, life, and transcription features are ready.')"
+    if ($LASTEXITCODE -ne 0) { throw "Assistant dependencies failed their import check." }
 } finally {
     Pop-Location
 }

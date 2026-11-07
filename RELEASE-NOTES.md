@@ -1,3 +1,17 @@
+# 0.4.7 — Terminal, editors, study, voice and news
+
+- Pi terminal turns use UA conversations and native CLI agents with task/quota routing, native and module tools, source-device context, images and cancellation.
+- Stream native commentary into the terminal while work runs, separate from the final answer.
+
+- Use the assistant from a terminal with `ua`, or register its ACP interface with supported editors.
+- Choose direct reading or guided study, with source-linked progress and configurable listening time for spoken answers.
+- Capture Linux PipeWire meeting/lecture audio into rolling notes using the configured Router SDK or local faster-whisper.
+- Browse a local AI news archive and inbox. The standalone reader defaults to localhost; morning docket delivery is opt-in. Feed excerpts remain distinct from independently verified reporting.
+- Retain the 0.4.6 device pairing, saved-chat organization, Windows compatibility and database cleanup fixes.
+- Late retries of already accepted phone requests remain idempotent after their deadline, preventing duplicate replies.
+
+Known limits: live session capture currently requires Linux PipeWire. New remote audio transcription requires a compatible Herald SDK; local faster-whisper is the fallback. Windows/macOS live capture and authenticated remote news-reader hosting are not implemented. Android continues on its separate release channel.
+
 # 0.4.6 — Devices, saved chats and Docker
 
 - Refreshed the web app and settings around the conversation, with saved-chat search, pinning and Active/Settled views.

@@ -48,6 +48,20 @@ def list_agents() -> str:
 
 
 @mcp.tool()
+def recommend_agent(task: str, candidates: list[str]) -> str:
+    """Ask UA's decision route which available helper fits a subtask. Advisory only.
+
+    Pass candidate agent names from list_agents. No helper is started; the director
+    evaluates the recommendation and dispatches with ask_agent or run_agents.
+    """
+    base, headers = _herald()
+    response = httpx.post(f"{base}/nodes/main/http/api/agents/recommend", headers=headers, timeout=30,
+                          json={"task": task, "candidates": candidates})
+    response.raise_for_status()
+    return json.dumps(response.json(), ensure_ascii=False)
+
+
+@mcp.tool()
 def ask_agent(agent: str, task: str, context: str = "") -> str:
     """Hand a sub-task to another agent and get its answer back (e.g. operator -> researcher for a fact).
 

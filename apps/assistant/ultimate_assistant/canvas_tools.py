@@ -270,6 +270,16 @@ def canvas_feed_remove(id: str) -> str:
 
 
 @mcp.tool()
+def show_inbox() -> str:
+    """Show the user's AI Morning Docket / Inbox on the canvas. Displays pending and procrastinated
+    commitments alongside today's AI news dispatch. Use whenever the user asks to see their inbox or docket,
+    or says 'Herald Inbox'."""
+    from .news.inbox import show_inbox_on_canvas
+    ok = show_inbox_on_canvas()
+    return "The AI Morning Docket is now open on your screen." if ok else "Could not connect to the canvas overlay."
+
+
+@mcp.tool()
 def canvas_feed_refresh(id: str) -> str:
     """Refresh one saved canvas feed now and return its observed result."""
     response = _call("POST", "/feeds/" + quote(id, safe="") + "/refresh", timeout=90)

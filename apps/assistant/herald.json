@@ -4,17 +4,17 @@
   "parts": [
     {
       "name": "herald-router",
-      "version": "0.4.4",
-      "file": "herald_router-0.4.4-py3-none-any.whl",
-      "sha256": "6f456edd38fe52addd37833e49e6db85c69f90fac7cc9c96cf446e9a464091f1",
-      "url": "https://github.com/KianJRoss/herald-release/releases/download/v0.4.4/herald_router-0.4.4-py3-none-any.whl"
+      "version": "0.4.5",
+      "file": "herald_router-0.4.5-py3-none-any.whl",
+      "sha256": "2b2ecd86b09dd03ebe4fb726caf36db0992ba382ceaf7dc8ec259a716836b769",
+      "url": "https://github.com/KianJRoss/herald-release/releases/download/v0.4.5/herald_router-0.4.5-py3-none-any.whl"
     },
     {
       "name": "herald-sdk",
-      "version": "0.4.4",
-      "file": "herald_sdk-0.4.4-py3-none-any.whl",
-      "sha256": "af2ac2c3aba9233fb37ab9f041dc5340f7667f906260aed09d521d9a05aa03d7",
-      "url": "https://github.com/KianJRoss/herald-release/releases/download/v0.4.4/herald_sdk-0.4.4-py3-none-any.whl"
+      "version": "0.4.5",
+      "file": "herald_sdk-0.4.5-py3-none-any.whl",
+      "sha256": "35d1604cc3a0b83598a049fe8d03e60dc382e09d56fc394549dfbd269f402cab",
+      "url": "https://github.com/KianJRoss/herald-release/releases/download/v0.4.5/herald_sdk-0.4.5-py3-none-any.whl"
     }
   ]
 }

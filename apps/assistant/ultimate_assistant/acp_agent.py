@@ -41,6 +41,7 @@ class MainNode:
     """The few assistant API calls ACP needs, through Herald's relay."""
 
     def __init__(self, url: str, api_key: str | None = None) -> None:
+        self.agent: str | None = None
         self.url = url.rstrip("/")
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
@@ -60,6 +61,8 @@ class MainNode:
     async def chat(self, conversation_id: str, message: str, interface: str):
         """Yield (event, data) from the assistant's chat stream."""
         body = {"message": message, "conversation_id": conversation_id, "interface": interface}
+        if self.agent:
+            body["agent"] = self.agent
         timeout = httpx.Timeout(connect=15, read=None, write=30, pool=15)
         async with httpx.AsyncClient(timeout=timeout) as http:
             async with http.stream("POST", self.url + "/api/chat", json=body, headers=self.headers) as response:

@@ -1,4 +1,27 @@
 {
+  "0.4.7": [
+    {
+      "id": "editors-terminal",
+      "title": "Use your editor or terminal",
+      "summary": "The same assistant is available through the ua command and supported ACP editors.",
+      "prompt": "Explain how I can use you from my terminal or editor. Do not change any editor settings yet.",
+      "expected": "The available interfaces and setup steps for this device."
+    },
+    {
+      "id": "reading-voice",
+      "title": "Read and take notes your way",
+      "summary": "Choose continuous reading or guided study, and capture Linux meeting or lecture notes when requested.",
+      "prompt": "Explain the reading and transcription options available on this device. Do not start recording.",
+      "expected": "Supported reading modes, note destinations and audio-capture requirements."
+    },
+    {
+      "id": "news-inbox",
+      "title": "A local news inbox",
+      "summary": "Browse collected source excerpts and opt into a morning docket when you want it.",
+      "prompt": "Explain the news archive and morning docket. Do not enable background delivery or start a crawl.",
+      "expected": "How the archive works and how to choose automatic delivery."
+    }
+  ],
   "0.4.6": [
     {
       "id": "devices",

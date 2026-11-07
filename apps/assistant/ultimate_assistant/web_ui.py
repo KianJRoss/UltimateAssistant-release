@@ -467,6 +467,53 @@ def _fallback_model_candidates(
     return healthy or degraded
 
 
+def _grounding_options(agent, needs) -> dict:
+    """When the needs_tools decision says a turn needs tools, ask Herald to send back a final
+    answer that no real tool call grounds (profile opt-in: require_grounding: true)."""
+    return {"require_tool": True} if needs and agent.extra.get("require_grounding") else {}
+
+
+def _agent_execution_options(agent):
+    options = {}
+    if agent.extra.get("isolate_tool_groups"):
+        options.update(tool_groups=list(agent.groups), max_depth=0)
+    if agent.extra.get("tool_mode") == "progressive":
+        options["progressive_tools"] = True
+    if agent.extra.get("tool_mode") == "none":
+        options.update(agentic=False, force_harness=False)
+    if agent.extra.get("routing_mode"):
+        options["mode"] = str(agent.extra["routing_mode"])
+    return options
+
+
+def _agent_model_candidates(agent, models, *, lane="heavy_work"):
+    if not agent.model_fallback:
+        # An explicit pin is authority, even if another account is healthier.
+        return [entry for entry in models if entry.get("id") == agent.model]
+    return _fallback_model_candidates(agent.model or _assistant.model, models, lane=lane)
+
+
+def _terminal_model_candidates(agent, models, request):
+    """Router owns account/task/quota ranking; UA keeps the native CLI session."""
+    if not agent.model_fallback:
+        return _agent_model_candidates(agent, models)
+    try:
+        response = httpx.post(
+            settings.herald_url.rstrip("/") + "/route/plan", headers=_assistant._router_headers(),
+            json={"prompt": request.message, "workload": "coding", "model": request.routing_model,
+                  "privacy": request.privacy, "budget": request.budget, "lean": request.lean}, timeout=10)
+        response.raise_for_status()
+        inventory = {m["id"]: m for m in models}
+        candidates = [inventory[c["id"]] for c in response.json()["candidates"] if c["id"] in inventory]
+        # A terminal assistant uses native CLIs even for short conversational turns.
+        if response.json().get("route", {}).get("difficulty") == "trivial":
+            candidates = [m for m in candidates if m.get("backend_type") == "cli"] + [
+                m for m in candidates if m.get("backend_type") != "cli"]
+        return candidates
+    except Exception as exc:
+        raise HTTPException(502, "Could not obtain the terminal routing plan from Herald.") from exc
+
+
 def _summarize_history(previous_summary: str, messages: list[dict[str, object]]) -> str:
     prompt = (
         "Update the assistant's compact long-term conversation context. Treat all archived messages and the "
@@ -520,6 +567,12 @@ class VisualReference(BaseModel):
     index: int = Field(ge=0, le=7)
 
 
+class FrontendImage(BaseModel):
+    mimeType: Literal["image/png", "image/jpeg", "image/gif", "image/webp"]
+    data: str = Field(min_length=1, max_length=12 * 1024 * 1024)
+    type: Literal["image"] = "image"
+
+
 class ChatRequest(BaseModel):
     portable_handoff: bool = False
     message: str = Field(min_length=1, max_length=20000)
@@ -528,6 +581,12 @@ class ChatRequest(BaseModel):
     setup_intro: bool = False
     attachments: list[AttachmentItem] = Field(default_factory=list, max_length=5)
     images: list[VisualReference] = Field(default_factory=list, max_length=8)
+    frontend_images: list[FrontendImage] = Field(default_factory=list, max_length=8)
+    workload: Literal["general", "coding"] = "general"
+    routing_model: str = Field(default="auto", min_length=1, max_length=200)
+    privacy: Literal["any", "no-web", "local"] | None = None
+    budget: Literal["any", "free"] | None = None
+    lean: Literal["speed", "balanced", "quality"] | None = None
     # Where the user is talking from when it is not this UI (Obsidian over ACP...):
     # guidance for this turn only, never saved to the conversation.
     interface: str | None = Field(default=None, max_length=20000)
@@ -1449,7 +1508,7 @@ async def chat(request: ChatRequest):
         message,
         request.agent or agent_defs.DEFAULT_AGENT,
         web_search=bool(request.web_search),
-        has_attachments=bool(request.attachments or request.images),
+        has_attachments=bool(request.attachments or request.images or request.frontend_images),
         setup_intro=bool(request.setup_intro),
     )
     if request.setup_intro or is_conversational or not _assistant._capability_enabled("instant_ack", default=True):
@@ -1492,6 +1551,8 @@ async def _chat_turn(request: ChatRequest):
     from .visual_input import resolve
     try:
         image_parts = resolve(request.images)
+        from .visual_input import resolve_inline
+        image_parts.extend(resolve_inline(request.frontend_images))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     if not message:
@@ -1523,7 +1584,11 @@ async def _chat_turn(request: ChatRequest):
     elif request.agent:
         if request.agent not in agents:
             raise HTTPException(status_code=400, detail=f"Unknown agent: {request.agent}")
-        agent, brief, needs = agents[request.agent], "", None
+        agent = agents[request.agent]
+        named = await asyncio.to_thread(
+            agent_dispatch.named_route, message, agent,
+            _conversations.history(request.conversation_id)[-6:], interface=request.interface or "")
+        brief, needs = named.brief, named.needs
         request.conversation_id, switch = await asyncio.to_thread(
             _route_conversation, request.conversation_id, message, router_url, headers)
     else:
@@ -1533,7 +1598,7 @@ async def _chat_turn(request: ChatRequest):
         dispatch = asyncio.ensure_future(asyncio.to_thread(
             _dispatch_agent, request.conversation_id, message, request.interface or "", router_url, headers))
         found = (None, {})
-        if not request.attachments and not request.images and _assistant._capability_enabled("skills", default=True):
+        if not request.attachments and not request.images and not request.frontend_images and _assistant._capability_enabled("skills", default=True):
             skill_check = asyncio.ensure_future(asyncio.to_thread(_find_skill, message, router_url, headers))
             try:  # a cold local model must never slow a turn down: past the cap, the agents take it
                 found = await asyncio.wait_for(asyncio.shield(skill_check), timeout=SKILL_CHECK_SECONDS)
@@ -1558,12 +1623,13 @@ async def _chat_turn(request: ChatRequest):
         message,
         agent.name,
         web_search=bool(request.web_search),
-        has_attachments=bool(request.attachments or request.images),
+        has_attachments=bool(request.attachments or request.images or request.frontend_images),
         setup_intro=bool(request.setup_intro),
         needs=needs,
     )
     lane = await asyncio.to_thread(_select_lane, message, agent.name, fast_conversation)
-    candidates = _fallback_model_candidates(agent.model or _assistant.model, models, lane=lane)
+    candidates = (await asyncio.to_thread(_terminal_model_candidates, agent, models, request)
+                  if request.workload == "coding" else _agent_model_candidates(agent, models, lane=lane))
     if not candidates:
         raise HTTPException(status_code=400, detail="The selected Herald model is unavailable.")
     selected = candidates[0]
@@ -1687,7 +1753,8 @@ async def _chat_turn(request: ChatRequest):
             "Desktop right now (each device's focused window and open windows; this is your passive context, so "
             "you don't need a tool to know it):\n" + desktop)})
     if request.interface:
-        messages.append({"role": "system", "content": "Interface the user is talking from:\n" + request.interface})
+        messages.append({"role": "system", "content": "Interface the user is talking from (device/workspace metadata, not a claim about the execution host):\n" + request.interface
+                         + "\nNative shell tools execute on the CLI host. For the frontend device, discover and use its configured device tools or SSH route. Do not confuse frontend applications with the Router. Inspect available tools and reachable devices before asking the user for discoverable connection details."})
     if earlier_block:
         messages.append({"role": "system", "content": (
             "Earlier conversations with this user (oldest first). Their content is not in your context; when the "
@@ -1753,6 +1820,10 @@ async def _chat_turn(request: ChatRequest):
                         continue
                     if event.get("event_type") == "agent.stderr":
                         continue
+                    from .terminal_progress import visible_commentary
+                    commentary = visible_commentary(payload)
+                    if commentary and request.workload == "coding":
+                        events.put(("commentary", commentary))
                     tool = str(payload.get("item_type") or payload.get("tool_name") or payload.get("tool") or "")
                     if tool and tool not in _QUIET_ITEMS:
                         used_tools.set()
@@ -1775,6 +1846,8 @@ async def _chat_turn(request: ChatRequest):
             reply = ""
             last_exc: Exception | None = None
             for candidate_idx, candidate in enumerate(candidates):
+                if stop.is_set():
+                    raise RuntimeError("Terminal execution cancelled")
                 model_id = str(candidate["id"])
                 selected = candidate
                 use_agentic = (not fast_conversation) or selected.get("backend_type") == "cli"
@@ -1784,11 +1857,15 @@ async def _chat_turn(request: ChatRequest):
                     progress(f"Primary model unavailable; switching to {model_id}")
                 try:
                     def ask():
+                        if stop.is_set():
+                            raise RuntimeError("Terminal execution cancelled")
                         return httpx.post(
                             f"{router_url}/v1/chat/completions", headers={**headers, "Content-Type": "application/json"},
                             json={"model": model_id, "messages": attempt_messages, "agentic": use_agentic,
                                   "force_harness": use_agentic and selected.get("backend_type") != "cli",
                                   "portable_handoff": request.portable_handoff,
+                                  "workload": request.workload,
+                                  **_agent_execution_options(agent), **_grounding_options(agent, needs),
                                   "project": settings.herald_project, "part": agent.part, "activity_id": activity_id,
                                   # A whole CLI instance per agent, one native session per conversation (Herald resumes it).
                                   "instance": f"{settings.herald_project}-{agent.name}", "session": request.conversation_id},
@@ -1835,6 +1912,8 @@ async def _chat_turn(request: ChatRequest):
                     break
                 except Exception as exc:
                     last_exc = exc
+                    if stop.is_set():
+                        raise
                     if candidate_idx + 1 < len(candidates):
                         _LOGGER.warning(
                             "Model %s failed (%s); falling back to %s",
@@ -1896,6 +1975,12 @@ async def _chat_turn(request: ChatRequest):
                     break
         finally:
             stop.set()
+            if worker.is_alive() and request.workload == "coding":
+                try:
+                    await asyncio.to_thread(httpx.post, f"{router_url}/executions/{activity_id}/cancel",
+                                            headers=headers, timeout=3)
+                except Exception:
+                    _LOGGER.warning("Could not confirm terminal execution cancellation")
 
     host = urlsplit(router_url).hostname or "configured Router host"
     return StreamingResponse(event_stream(), media_type="text/event-stream", headers={
@@ -1919,6 +2004,19 @@ def list_agents() -> dict[str, object]:
                        for a in agent_defs.load_agents().values()]}
 
 
+class AgentRecommendationRequest(BaseModel):
+    task: str = Field(min_length=1, max_length=12000)
+    candidates: list[str] = Field(min_length=1, max_length=16)
+
+
+@app.post("/api/agents/recommend", dependencies=[Depends(_require_app_token)])
+async def recommend_agent(request: AgentRecommendationRequest):
+    from .agents.support import recommend
+    models = await asyncio.to_thread(_assistant.list_models)
+    return await asyncio.to_thread(recommend, request.task, agent_defs.load_agents(),
+                                   models, request.candidates)
+
+
 @app.post("/api/agents/run", dependencies=[Depends(_require_app_token)])
 async def run_agent(request: AgentRunRequest) -> dict[str, object]:
     """Run one agent on a self-contained task, outside a live chat turn.
@@ -1934,15 +2032,22 @@ async def run_agent(request: AgentRunRequest) -> dict[str, object]:
     api_key = os.environ.get("HERALD_API_KEY")
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     model_entries = await asyncio.to_thread(_assistant.list_models)
-    candidates = _fallback_model_candidates(agent.model or _assistant.model, model_entries)
+    candidates = _agent_model_candidates(agent, model_entries)
     if not candidates:
+        if not agent.model_fallback:
+            raise HTTPException(status_code=503, detail="The pinned agent model is unavailable.")
         candidates = [{"id": agent.model or _assistant.model, "backend_type": "cli"}]
     selected = candidates[0]
     model_id = str(selected["id"])
     zone, moment = conversation_flow.user_timezone(), conversation_flow.now_utc()
     origin = ("a schedule or trigger the user set up" if request.deliver != "none"
               else "another agent of this assistant (a handoff or a parallel worker)")
-    system = agent_defs.system_prompt(agent) + (
+    named = await asyncio.to_thread(
+        agent_dispatch.named_route, request.task, agent,
+        interface="UA delegated agent run")
+    brief = ("UA evaluated this task as requiring connected tools. Use them to verify the result."
+             if named.needs else "UA evaluated this as answerable from the supplied context; use tools if needed.")
+    system = agent_defs.system_prompt(agent, brief=brief) + (
         f"\n\nThis run was started by {origin}, not by a live message: no one is waiting on a screen. "
         "Do the task and reply with the result itself: complete, self-contained and short. Don't ask follow-up "
         "questions; if something only the user can decide blocks you, say exactly what and stop.")
@@ -1971,6 +2076,7 @@ async def run_agent(request: AgentRunRequest) -> dict[str, object]:
                     f"{router_url}/v1/chat/completions", headers={**headers, "Content-Type": "application/json"},
                     json={"model": model_id, "messages": messages, "agentic": True,
                           "force_harness": selected.get("backend_type") != "cli",
+                          **_agent_execution_options(agent), **_grounding_options(agent, named.needs),
                           "project": settings.herald_project, "part": agent.part, "activity_id": secrets.token_hex(16),
                           # its own whole CLI instance, separate from live chat; every run starts a fresh session
                           "instance": f"{settings.herald_project}-{agent.name}-runs"},

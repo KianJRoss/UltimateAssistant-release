@@ -19,3 +19,6 @@ websockets>=13
 # a2a-sdk[http-server]==1.2.2
 # QR codes for pairing the phone app
 segno==1.6.6
+# Live speech-to-text / call & lecture transcription
+faster-whisper==1.2.1
+av>=11,<19

@@ -149,14 +149,14 @@ def _events(lines):
             event, data = "", []
 
 
-def _recording_bytes(path: Path) -> bytes:
+def _recording_bytes(path: Path, *, max_seconds: int = MAX_RECORD_SECONDS) -> bytes:
     """Require usable PCM audio, rather than inferring success from a file header."""
     try:
         with wave.open(str(path), "rb") as recording:
             frames = recording.getnframes()
             if (recording.getnchannels(), recording.getsampwidth(), recording.getframerate()) != (1, 2, 16000):
                 raise ValueError("Unexpected microphone recording format.")
-            if not 0 < frames <= (MAX_RECORD_SECONDS + 1) * 16000:
+            if not 0 < frames <= (max_seconds + 1) * 16000:
                 raise ValueError("Microphone recording is empty or exceeds its duration limit.")
             if len(recording.readframes(frames)) != frames * 2:
                 raise ValueError("Microphone recording is incomplete.")
@@ -221,6 +221,9 @@ class Desktop:
         self._preferences = {}  # the last voice preferences from the main node
         self._deliveries = {}
         self._pending_announcement = None
+        self._reply_wait_seconds = FOLLOWUP_TIMEOUT_SECONDS
+        self._silence_stop_seconds = VAD_SILENCE_STOP_SECONDS
+        self._capture_max_seconds = MAX_RECORD_SECONDS
         from .teach import Recorder
         self._teach = Recorder(overlay=_overlay, notify=self._notice,
                                pending=settings.user_data_dir / "teach-pending.json")
@@ -273,6 +276,9 @@ class Desktop:
             return {"state": self._state, "error": self._error, "device": node_name(),
                     "conversation_id": self._conversation,
                     "conversation_active": self._conversation_active,
+                    "reply_wait_seconds": self._reply_wait_seconds,
+                    "answer_pause_seconds": self._silence_stop_seconds,
+                    "capture_max_seconds": self._capture_max_seconds,
                     "voxtype_active": self._voxtype_ready(),
                     "timings": dict(self._timings),
                     "microphone_available": bool(shutil.which("pw-record")),
@@ -347,15 +353,25 @@ class Desktop:
         wav_path = Path(self._temp.name) / "request.wav"
         vox_path = Path(self._temp.name) / "voxtype.txt"
         try:
+            config=json.loads(settings.user_settings_file.read_text())
+            microphone=config.get('desktop_microphone') or {}
+        except (OSError,ValueError):microphone={}
+        remote=microphone.get('transport')=='ssh'
+        capture_command=["pw-record", "--rate=16000", "--channels=1", "--format=s16", str(wav_path)]
+        if remote:
+            capture_command=[sys.executable,'-m','ultimate_assistant.remote_microphone',
+                '--host',microphone['host'],'--target',microphone['target'],'--output',str(wav_path),
+                '--max-seconds',str(self._capture_max_seconds)]
+        try:
             self._capture = subprocess.Popen(
-                ["pw-record", "--rate=16000", "--channels=1", "--format=s16", str(wav_path)],
+                capture_command,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             self._temp.cleanup()
             self._temp = None
             raise
         self._voxtype_recording = False
-        if self._voxtype_ready():
+        if self._voxtype_ready() and not remote:
             try:
                 res = subprocess.run(
                     ["voxtype", "record", "start", f"--file={vox_path}"],
@@ -368,7 +384,7 @@ class Desktop:
         self._speech_detected = False
         self._followup_turn = followup
         _overlay("point-voice-on")  # point at things while talking
-        self._timer = threading.Timer(MAX_RECORD_SECONDS, self._finish, args=(self._capture,))
+        self._timer = threading.Timer(self._capture_max_seconds, self._finish, args=(self._capture,))
         self._timer.daemon = True
         self._timer.start()
         if vad:
@@ -379,7 +395,9 @@ class Desktop:
                 daemon=True,
             ).start()
             if followup:
-                self._notice("Listening for your reply… (pause to send, or stay silent to finish)")
+                self._notice("Take your time. Listening for your study answer; a longer pause sends it."
+                             if self._reply_wait_seconds > FOLLOWUP_TIMEOUT_SECONDS else
+                             "Listening for your reply… (pause to send, or stay silent to finish)")
             else:
                 self._notice("Listening — speak naturally (pauses send automatically; press Super+A while silent to end).")
         else:
@@ -404,8 +422,11 @@ class Desktop:
         while True:
             time.sleep(VAD_POLL_SECONDS)
             with self._lock:
-                if self._capture is not capture or capture.poll() is not None:
+                if self._capture is not capture:
                     return
+            if capture.poll() is not None:
+                self._finish(capture)
+                return
             now = time.monotonic()
             try:
                 raw = wav_path.read_bytes()
@@ -413,7 +434,7 @@ class Desktop:
                 # Under mock tests or before pw-record creates the file, wait cleanly.
                 continue
             if len(raw) <= cursor + 640:
-                if not self._speech_detected and (now - started) >= FOLLOWUP_TIMEOUT_SECONDS:
+                if not self._speech_detected and (now - started) >= self._reply_wait_seconds:
                     self._end_idle_capture(capture)
                     return
                 continue
@@ -433,13 +454,13 @@ class Desktop:
                 speech_Count = 0
                 if not self._speech_detected:
                     noise_floor = max(40.0, min(220.0, noise_floor * 0.85 + rms * 0.15))
-                    if (now - started) >= FOLLOWUP_TIMEOUT_SECONDS:
+                    if (now - started) >= self._reply_wait_seconds:
                         self._end_idle_capture(capture)
                         return
                 elif rms < silence_threshold:
                     if silence_since is None:
                         silence_since = now
-                    elif (now - silence_since) >= VAD_SILENCE_STOP_SECONDS:
+                    elif (now - silence_since) >= self._silence_stop_seconds:
                         # A semantic detector may extend a pause, but never hold the
                         # microphone indefinitely. Retry no more than twice a second.
                         if now - last_prediction < 0.5:
@@ -468,6 +489,15 @@ class Desktop:
         if action == 'delivery_status':
             with self._lock:
                 return dict(self._deliveries.get(text, {'state':'unknown','id':text}))
+        if action == 'listen_study':
+            with self._lock:
+                if self._busy or self._capture is not None:return {'state':'busy'}
+                self._reply_wait_seconds=max(30,min(120,int(text or '120')))
+                self._silence_stop_seconds=4.0
+                self._capture_max_seconds=300
+                self._conversation_active=True
+                self._start_capture_locked(vad=True,followup=True)
+                return self.status()
         if action == 'announce':
             payload=json.loads(text)
             spoken=str(payload.get('text') or '').strip()
@@ -631,9 +661,9 @@ class Desktop:
                 except Exception:
                     LOG.warning("Voxtype local GPU transcription failed; falling back to WAV upload", exc_info=True)
             if followup:
-                self._run(None, _recording_bytes(recording), followup=True)
+                self._run(None, _recording_bytes(recording,max_seconds=self._capture_max_seconds), followup=True)
             else:
-                self._run(None, _recording_bytes(recording))
+                self._run(None, _recording_bytes(recording,max_seconds=self._capture_max_seconds))
         except Exception as exc:
             self._failed(exc)
         finally:
@@ -691,6 +721,12 @@ class Desktop:
                 if _main_wants_to_stop(client, base, text):
                     with self._lock:
                         self._conversation_active = False
+                if re.search(r"\bherald\s+inbox\b", text, re.I) or re.search(r"\b(show|open)\s+(my\s+|the\s+)?(herald\s+)?inbox\b", text, re.I):
+                    try:
+                        from .news.inbox import show_inbox_on_canvas
+                        show_inbox_on_canvas()
+                    except Exception as e:
+                        LOG.warning("Could not show inbox on canvas: %s", e)
                 with self._lock:
                     self._state = "thinking"
                 result = None
@@ -755,6 +791,10 @@ class Desktop:
             self._failed(exc)
 
     def _play_announcement(self,client,base,text,key,payload):
+        wait=max(10,min(120,int(payload.get('response_wait_seconds',10))))
+        self._reply_wait_seconds=wait
+        self._silence_stop_seconds=4.0 if wait>10 else VAD_SILENCE_STOP_SECONDS
+        self._capture_max_seconds=300 if wait>10 else MAX_RECORD_SECONDS
         reply=client.post(base+'/api/voice/announcement',json={
             'conversation_id':self._conversation,'text':text,'delivery_key':key})
         reply.raise_for_status()

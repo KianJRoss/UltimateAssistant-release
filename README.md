@@ -8,11 +8,11 @@ A personal assistant that runs on your own computer, with its own local Herald R
 already have: a subscription (ChatGPT, Google AI or Claude through their official CLIs), an API key, or a local
 model. Your keys stay encrypted on your device; there is no account with us and no server of ours in between.
 
-## Download: v0.4.6
+## Download: v0.4.7
 
-- **Windows:** [UltimateAssistant-0.4.6-windows-x64.zip](https://github.com/KianJRoss/UltimateAssistant-release/releases/download/v0.4.6/UltimateAssistant-0.4.6-windows-x64.zip)
-- **Linux:** [UltimateAssistant-0.4.6-linux.tar.gz](https://github.com/KianJRoss/UltimateAssistant-release/releases/download/v0.4.6/UltimateAssistant-0.4.6-linux.tar.gz)
-- **Docker:** [UltimateAssistant-0.4.6-docker.tar.gz](https://github.com/KianJRoss/UltimateAssistant-release/releases/download/v0.4.6/UltimateAssistant-0.4.6-docker.tar.gz)
+- **Windows:** [UltimateAssistant-0.4.7-windows-x64.zip](https://github.com/KianJRoss/UltimateAssistant-release/releases/download/v0.4.7/UltimateAssistant-0.4.7-windows-x64.zip)
+- **Linux:** [UltimateAssistant-0.4.7-linux.tar.gz](https://github.com/KianJRoss/UltimateAssistant-release/releases/download/v0.4.7/UltimateAssistant-0.4.7-linux.tar.gz)
+- **Docker:** [UltimateAssistant-0.4.7-docker.tar.gz](https://github.com/KianJRoss/UltimateAssistant-release/releases/download/v0.4.7/UltimateAssistant-0.4.7-docker.tar.gz)
 - **Android phone app (separate release):** [UltimateAssistant-phone-1.2.0.apk](https://github.com/KianJRoss/UltimateAssistant-release/releases/download/phone-v1.2.0/UltimateAssistant-phone-1.2.0.apk) (pair it from Settings → Devices)
 
 Checksums are in [SHA256SUMS.txt](SHA256SUMS.txt). See the [release notes](RELEASE-NOTES.md) and
